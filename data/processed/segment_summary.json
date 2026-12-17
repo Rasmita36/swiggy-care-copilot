@@ -1,0 +1,63 @@
+{
+  "n_customers": 1034,
+  "chosen_k": 3,
+  "k_results": [
+    {
+      "k": 2,
+      "inertia": 1454.2689575280015,
+      "silhouette": 0.5320211761710516
+    },
+    {
+      "k": 3,
+      "inertia": 466.4999228855976,
+      "silhouette": 0.6971051314583718
+    },
+    {
+      "k": 4,
+      "inertia": 361.9694186111925,
+      "silhouette": 0.5785787419411469
+    },
+    {
+      "k": 5,
+      "inertia": 304.70122280827013,
+      "silhouette": 0.573334131191589
+    },
+    {
+      "k": 6,
+      "inertia": 259.9234412680971,
+      "silhouette": 0.48906841232566517
+    }
+  ],
+  "profile": [
+    {
+      "segment": 0,
+      "business_name": "High-Value Occasional",
+      "customers": 266,
+      "orders": 721,
+      "orders_last_90d": 5.459084604715673,
+      "avg_order_value_inr": 742.635228848821,
+      "customer_tenure_days": 504.7350901525659,
+      "refund_rate_pct": 10.540915395284326
+    },
+    {
+      "segment": 1,
+      "business_name": "Frequent Loyal Regulars",
+      "customers": 413,
+      "orders": 2624,
+      "orders_last_90d": 14.647865853658537,
+      "avg_order_value_inr": 278.9634146341463,
+      "customer_tenure_days": 694.5053353658536,
+      "refund_rate_pct": 10.975609756097562
+    },
+    {
+      "segment": 2,
+      "business_name": "New / Low-Frequency",
+      "customers": 355,
+      "orders": 655,
+      "orders_last_90d": 2.355725190839695,
+      "avg_order_value_inr": 327.46870229007635,
+      "customer_tenure_days": 62.26564885496183,
+      "refund_rate_pct": 13.435114503816795
+    }
+  ]
+}
