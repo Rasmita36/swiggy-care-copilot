@@ -1,0 +1,5 @@
+{
+  "chosen_router": "mlp",
+  "macro_f1_tfidf": 0.9443270132000313,
+  "macro_f1_mlp": 0.9888873452502239
+}
