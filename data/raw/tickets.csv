@@ -1,0 +1,7 @@
+ticket_id,order_id,ticket_text,category
+T0002,ORD002889,"got paneer instead of chicken, wrong item delivered, very disappointed @support #worstservice",wrong_or_missing_item
+T0004,ORD003477,"where is my refund, it has been 6 days since the cancellation, very disappointed",refund_status
+T0001,ORD002104,the delivery partner is taking forever and the tracker is stuck,late_delivery
+T0005,ORD002599,portion size was tiny and the taste was awful,food_quality
+T0003,ORD002130,"transaction declined error but balance reduced, also order delayed by almost an hour",payment_failure
+T0006,ORD001811,"the app crashes every time I open the cart, kindly resolve order #ORD001477 @support #worstservice",app_or_account
