@@ -1,9 +1,16 @@
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 import joblib
+import numpy as np
 import pandas as pd
-from features import build_features
+from src.features import build_features
 
-RISK_THRESHOLD = 0.2  # Match the exact cheapest threshold printed by src/train.py
-
+#RISK_THRESHOLD = 0.2  # Match the exact cheapest threshold printed by src/train.py
+RISK_THRESHOLD = 0.35  # keep your exact Part B threshold here
+_MODEL_CACHE = {}
 _MODEL_CACHE: dict[str, dict] = {}
 _SEGMENTS_DF: pd.DataFrame | None = None
 _SEGMENTER_BUNDLE: dict | None = None
@@ -31,9 +38,13 @@ def _fallback_segment(df: pd.DataFrame) -> pd.Series:
     if _SEGMENTER_BUNDLE is None:
         _SEGMENTER_BUNDLE = joblib.load("models/segmenter.pkl")
     cols = _SEGMENTER_BUNDLE["columns"]
-    scaled = _SEGMENTER_BUNDLE["scaler"].transform(df[cols])
-    return pd.Series(_SEGMENTER_BUNDLE["kmeans"].predict(scaled), index=df.index)
-
+    # scaled = _SEGMENTER_BUNDLE["scaler"].transform(df[cols])
+    # return pd.Series(_SEGMENTER_BUNDLE["kmeans"].predict(scaled), index=df.index)
+    if all(c in df.columns for c in cols):
+        scaled = _SEGMENTER_BUNDLE["scaler"].transform(df[cols])
+        return pd.Series(_SEGMENTER_BUNDLE["kmeans"].predict(scaled), index=df.index)
+    default_seg = int(_get_segments_df()["segment"].mode().iloc[0])
+    return pd.Series(default_seg, index=df.index)
 
 def _prepare_features(df: pd.DataFrame, model_columns: list[str]) -> pd.DataFrame:
     feat = build_features(df)
