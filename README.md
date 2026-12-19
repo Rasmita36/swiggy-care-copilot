@@ -150,3 +150,57 @@ A trained model is better suited for **Part B's refund-risk model**, because pre
 * **Comparison:** `[macro-F1 and per-class F1 table]`
 * **5+ errors:** `[classifier, text, true, predicted, cause: ambiguity/distractor/overlap]`
 * **Router:** `[C1/C2]` — `[reason; test-set choice noted]`. Check: `"my order has not arrived and it is late"` → `late_delivery` (`[conf]`).
+
+# Part E- Care Agent with Tools and Memory Report 
+
+## 1. Tools & Explicit Routing Rule Table (`src/tools.py`, `src/agent.py`)
+Four documented tools return JSON-safe dicts (`{"error": ...}` on malformed/missing IDs): `get_order_details`, `check_delay_compensation` (P01: ≥60 min → INR 100, ≥30 min → INR 50, else INR 0), `predict_refund_risk` (`models/model_v2.pkl`), and `search_policy` (top-3 Part D retrieval). `run_agent(message, session)` runs **Perceive → Reason → Act → Observe** and logs `{thought, action, action_input, observation}` per step.
+
+| Priority | Condition | Tools Called | Output Behaviour |
+| --- | --- | --- | --- |
+| 1 | Empty / whitespace message | None | Polite refusal |
+| 2 | Malformed order ID (not `^ORD\d{6}$`) | None | Polite refusal |
+| 3 | Earlier-question query ("asked earlier") | None (`vector_memory.recall`) | First chunk `[MEMORY]` via `mock_llm` |
+| 4 | Saved-facts query ("my name", "which order") | None (`key_facts.get`) | First chunk `[MEMORY]` via `mock_llm` |
+| 5 | Greeting / self-introduction | None (`key_facts` updated) | Welcome `[MEMORY]` via `mock_llm` |
+| 6 | Valid order ID OR remembered ID + lateness/comp query (any class) | `get_order_details` → if found: `check_delay_compensation`, `predict_refund_risk` | Not found: stop & refuse; Found: answer `[P01]` |
+| 7 | Other messages (policy questions) | `search_policy` | Grounded `[PXX]` if score ≥ `MIN_SCORE`, else refusal |
+
+## 2. Validation & Refusal Behaviour
+| Case | Input | Tools Called | Agent Answer |
+| --- | --- | --- | --- |
+| Malformed ID | `"Where is ORD00026?"` | None | `[paste refusal]` |
+| Empty message | `"   "` | None | `[paste refusal]` |
+| Unknown valid ID | `"ORD999999 never reached me"` | `get_order_details` (once) | `[paste refusal]` |
+
+## 3. Scripted 12-Turn Session & Memory (`src/memory.py`)
+`Memory` combines a turn buffer, `key_facts` (read safely via `.get()`), and `vector_memory` (`all-MiniLM-L6-v2` + cosine `recall(k=2)`). Context guard `MAX_CONTEXT_TOKENS = 150` words trims older buffer turns without deleting `key_facts` or `vector_memory`.
+
+| Turn | User Text | Tools Called | Buffer Tokens | Older Dropped? | Recalled Turns | Agent Answer |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1–12 | `[paste all 12 rows from python -m src.agent]` | `[...]` | `[≤150]` | `[No/Yes]` | `[T# (sim)]` | `[...]` |
+
+* **Turn 3 (`key_facts`):** Recalled `last_order_id = ORD000266`; returned delay `[X]` min and `INR [Y]` (`[P01]`).
+* **Turn 11 (`key_facts`):** Answered after older buffer turns dropped (`Older Dropped? = Yes`), returning `Aarav` and `ORD000266` (`[MEMORY]`).
+* **Turn 12 (`vector_memory`):** Recalled **Turn 6** (`"How do I change my registered mobile number?"`) with similarity `[0.XXXX]` (`[MEMORY]`).
+
+## 4. Eight Single-Message Scenarios (Fresh Session Each)
+| # | Message | Tools Called | Delay / Comp | Expected | Matches? |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `ORD000266` late | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay X, INR Y (P01)]` | `[promised/actual, delay, INR]` | Yes |
+| 2 | `ORD000047` late | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay X, INR Y (P01)]` | `[promised/actual, delay, INR]` | Yes |
+| 3 | `ORD000009` wait | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay X, INR Y (P01)]` | `[promised/actual, delay, INR]` | Yes |
+| 4 | `ORD000001` late | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay X, INR Y (P01)]` | `[promised/actual, delay, INR]` | Yes |
+| 5 | `ORD000002` status | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay X, INR Y (P01)]` | `[promised/actual, delay, INR]` | Yes |
+| 6 | `ORD999999` missing | `get_order_details` | N/A | Not found, 1 tool, polite refusal | Yes |
+| 7 | `Where is ORD00026?` | None | N/A | Malformed ID, 0 tools | Yes |
+| 8 | Card refund time? | `search_policy` | N/A | Cites `[P02]` | Yes |
+
+## 5. Single Agent vs. Several Agents
+A single agent fits this workflow because it coordinates only four local tools, deterministic rules, and one shared memory state.
+Keeping orchestration in one loop avoids inter-agent latency, preserves a unified Thought–Action–Observation trace, and simplifies CPU testing.
+Splitting into multiple agents makes sense once tool counts grow, live external APIs fail independently, or write actions (like issuing real refunds) need stricter permissions than read-only lookup.
+In a multi-agent setup, a **Triage Agent** would classify the ticket, extract entities, and pass `(intent, order_id, user_facts)` downstream.
+An **Order Ops Agent** would fetch order details, apply P01 delay rules, and score refund risk, handing `(order_facts, compensation, risk_flag)` to the response or escalation layer.
+A **Policy RAG Agent** would retrieve handbook rules and citations, passing grounded `[PXX]` context chunks for policy queries.
+An **Escalation Agent** would receive high-risk orders or unresolved 48-hour tickets (`P12`) along with the trace and customer facts for human review.
