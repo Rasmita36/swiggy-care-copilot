@@ -74,3 +74,32 @@ A fairness evaluation compares model predictions for Metro and Tier-2 customers 
 ## 9.Model Saving and Prediction
 The best untuned baseline and tuned champion model are saved as model_v1.pkl and model_v2.pkl. A model registry records their configurations and performance.
 Finally, predict.py provides three functions: load_model(), predict_one(), and predict_batch(). These functions allow the system to load trained models and predict refund risk for individual orders or multiple orders from a CSV file.
+
+# Ticket Text Classification Report (Part C)
+## 1. Cleaning & Preprocessing
+`clean_text(s)` lowercases text, strips URLs, mentions, hashtags, order refs, punctuation, digits, and tokenizes. `preprocess(s)` removes English stop words and applies **Porter stemming**, chosen for speed and collapsing complaint variants to reduce sparsity.
+* **5 cleaned samples:** `[T1–T5: original → cleaned]`
+* **3 stem vs. lemma words:** `[w1: stem/lemma], [w2: stem/lemma], [w3: stem/lemma]`
+
+## 2. BoW, TF-IDF & Manual Check
+* **BoW:** vocab `[N]`, shape `[900×N]`, zeros `[X%]`
+* **TF-IDF:** vocab `[N]`, shape `[900×N]`, zeros `[X%]`
+* **Manual TF-IDF (`[ID]`, `[refund]`):** `TF = count/total = [v]`, `IDF = ln(900/df) = [v]`, `TF-IDF = [v]` (matches `tfidf_manual` to 4+ decimals). Top 5: `[t1–t5]`.
+
+## 3. Class Balance
+Six categories, 150 tickets each (900 total; source: `[tickets.csv / tickets_modified.csv]`).
+
+## 4. Classifier 1: TF-IDF + Logistic Regression
+80/20 stratified split (`random_state=42`), train-only vectorizer, saved to `models/ticket_tfidf_v1.pkl`. Test macro-F1: `[0.XXXX]` (target ≥ 0.85).
+* **Per-class P/R/F1 & 6×6 CM:** `[paste tables; rows sum to 30]`
+
+## 5. Classifier 2: `all-MiniLM-L6-v2` + PyTorch MLP
+384-d embeddings (asserted), `Linear(384,128)→ReLU→Dropout(0.3)→Linear(128,6)`, `CrossEntropyLoss` (raw logits), `Adam(lr=1e-3, weight_decay=1e-4)`, 120 epochs (5-step loop: `zero_grad`, forward, loss, `backward`, `step`). Dropout and weight decay limit overfitting on 720 training tickets. Evaluated via `eval()` and `torch.no_grad()`, saved to `models/ticket_mlp_v1.pt`.
+* **Loss (every 10 epochs):** `[10–120 values]`
+* **Per-class P/R/F1 & 6×6 CM:** `[paste tables]`; macro-F1 train `[X]`, test `[Y]`
+* **Overfitting (2 sentences):** `[loss trend and train-vs-test behavior]`
+
+## 6. Comparison, Errors & Router
+* **Comparison:** `[macro-F1 and per-class F1 table]`
+* **5+ errors:** `[classifier, text, true, predicted, cause: ambiguity/distractor/overlap]`
+* **Router:** `[C1/C2]` — `[reason; test-set choice noted]`. Check: `"my order has not arrived and it is late"` → `late_delivery` (`[conf]`).
