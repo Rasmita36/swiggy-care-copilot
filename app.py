@@ -2,6 +2,7 @@ from typing import Any, Literal
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+import re
 
 from src.agent import run_agent
 from src.memory import Memory
@@ -123,6 +124,8 @@ def triage_endpoint(payload: TriageRequest) -> dict:
     }
 
 
+POLICY_TAG_RE = re.compile(r"\[(P\d{2})\]")
+
 @app.post("/ask")
 def ask_endpoint(payload: AskRequest) -> dict:
     session = SESSIONS.setdefault(payload.session_id, Memory())
@@ -131,8 +134,14 @@ def ask_endpoint(payload: AskRequest) -> dict:
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"Agent execution failed: {exc}") from exc
 
+    answer = str(result["answer"])
+    match = POLICY_TAG_RE.search(answer)
+    policy_id = match.group(1) if match else None
+    answer = POLICY_TAG_RE.sub("", answer).strip()
+
     return {
         "session_id": payload.session_id,
-        "answer": str(result["answer"]),
+        "policy_id": policy_id,
+        "answer": answer,
         "trace": _to_jsonable(result["trace"]),
     }
