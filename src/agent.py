@@ -27,6 +27,35 @@ GREETING_STARTS = ("hi", "hello", "hey")
 
 REPORT_PATH = os.path.join("docs", "agent_report.md")
 
+POLICY_OUTCOMES: dict[str, str] = {
+    "P03": "Care will refund or arrange a replacement delivery for missing items.",
+    # Add custom one-line customer outcomes for any other policy ID (P02, P04–P12) if needed.
+}
+OUTCOME_KEYWORDS = (
+    "care will", "you will", "you receive", "refund", "replacement",
+    "credit", "waive", "escalat", "within", "allowed", "eligible", "free",
+)
+
+
+def _extract_customer_outcome(chunk_id: str, policy_text: str) -> str:
+    """Return customer-facing entitlements from a policy without headers or risk scores."""
+    if chunk_id in POLICY_OUTCOMES:
+        return POLICY_OUTCOMES[chunk_id]
+
+    raw_lines = [ln.strip() for ln in policy_text.splitlines() if ln.strip()]
+    non_heading = [ln for ln in raw_lines if not ln.startswith("#")]
+
+    if non_heading:
+        body = " ".join(non_heading)
+    else:
+        # Single-line chunk starting with '## PXX ...': strip only the heading prefix, not the whole line
+        body = re.sub(r"^#{1,6}\s*(?:P\d+\s*[-–—:]?\s*)?", "", " ".join(raw_lines)).strip()
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", body) if s.strip()]
+    matched = [s for s in sentences if any(k in s.lower() for k in OUTCOME_KEYWORDS)]
+    result = " ".join(matched) if matched else body
+    return result or policy_text.strip()
+
 SCRIPTED_TURNS = [
     "Hi, I am Aarav from Pune.",
     "My order ORD000266 was very late.",
@@ -45,33 +74,43 @@ SCRIPTED_TURNS = [
 SCENARIOS = [
     {
         "id": 1,
-        "order_id": "ORD000266",
         "message": "ORD000266 was delivered so late, what do I get?",
-        "expected": "P01 compensation calculated from the active order record",
+        "expected": "delay 104, INR 100, policy P01",
+        "check_delay": 104,
+        "check_comp": 100,
+        "check_policy": "P01",
     },
     {
-        "id": 2,
-        "order_id": "ORD000047",
+       "id": 2,
         "message": "Order ORD000047 arrived late",
-        "expected": "P01 compensation calculated from the active order record",
+        "expected": "delay 58, INR 50, policy P01",
+        "check_delay": 58,
+        "check_comp": 50,
+        "check_policy": "P01",
     },
     {
         "id": 3,
-        "order_id": "ORD000009",
         "message": "ORD000009 reached after a long wait",
-        "expected": "P01 compensation calculated from the active order record",
+        "expected": "delay 30, INR 50, policy P01",
+        "check_delay": 30,
+        "check_comp": 50,
+        "check_policy": "P01",
     },
     {
         "id": 4,
-        "order_id": "ORD000001",
         "message": "ORD000001 was a bit late",
-        "expected": "P01 compensation calculated from the active order record",
+        "expected": "delay 29, INR 0",
+        "check_delay": 29,
+        "check_comp": 0,
+        "check_policy": "P01",
     },
     {
         "id": 5,
-        "order_id": "ORD000002",
         "message": "ORD000002 was fine, just checking the status",
-        "expected": "P01 compensation calculated from the active order record",
+        "expected": "delay 8, INR 0",
+        "check_delay": 8,
+        "check_comp": 0,
+        "check_policy": "P01",
     },
     {
         "id": 6,
@@ -349,25 +388,55 @@ def run_agent(message: str, session: Memory | None = None) -> dict:
             }
         )
 
+        prob = risk_result.get("risk_probability", 0.0)
         delay = comp_result["delay_min"]
         comp_inr = comp_result["compensation_inr"]
-        prob = risk_result.get("risk_probability", 0.0)
         if comp_inr > 0:
             order_summary = (
-                f"Order {target_order_id} arrived {delay} minutes after the promised ETA "
-                f"(promised {details['promised_eta_min']} min, actual {details['actual_delivery_min']} min), "
-                f"so you receive INR {comp_inr} wallet credit automatically within 24 hours "
-                f"(refund risk probability: {prob:.2f})."
+                f"Order {target_order_id} was delayed by {delay} minutes, "
+                f"so you will receive INR {comp_inr} wallet credit automatically within 24 hours."
             )
         else:
             order_summary = (
                 f"Order {target_order_id} had a delay of {delay} minutes "
-                f"(promised {details['promised_eta_min']} min, actual {details['actual_delivery_min']} min), "
-                f"which is under 30 minutes, so compensation is INR 0 "
-                f"(refund risk probability: {prob:.2f})."
+                f"(under 30 minutes), so compensation is INR 0."
             )
-        context_chunks.append({"chunk_id": "P01", "text": order_summary})
 
+        is_late_or_status = any(k in lower for k in LATE_COMP_KEYWORDS + ("status",))
+        policy_query = ANY_ORD_RE.sub("", raw_text).strip(" ,.-:?!")
+
+        if not is_late_or_status and policy_query:
+            pol_obs = search_policy(policy_query)
+            tools_called.append("search_policy")
+            pol_results = pol_obs.get("results", [])
+            trace.append(
+                {
+                    "thought": (
+                        f"Order {target_order_id} message is not a delay/status check "
+                        f"(classified as {category}); calling search_policy to match P01–P12."
+                    ),
+                    "action": "search_policy",
+                    "action_input": policy_query,
+                    "observation": pol_results,
+                }
+            )
+            if (
+                pol_results
+                and pol_results[0]["score"] >= MIN_SCORE
+                and pol_results[0]["chunk_id"] != "P01"
+            ):
+                top_pol = pol_results[0]
+                outcome = _extract_customer_outcome(top_pol["chunk_id"], top_pol["text"])
+                context_chunks.append(
+                    {
+                        "chunk_id": top_pol["chunk_id"],
+                        "text": f"For order {target_order_id}: {outcome}",
+                    }
+                )
+
+        # Must stay at 8-space indent (aligned with `if not is_late_or_status`, NOT inside it)
+        context_chunks.append({"chunk_id": "P01", "text": order_summary})
+        
     else:
         # Policy question path
         pol_obs = search_policy(raw_text)
@@ -385,7 +454,11 @@ def run_agent(message: str, session: Memory | None = None) -> dict:
             }
         )
         if results and results[0]["score"] >= MIN_SCORE:
-            context_chunks.extend(results)
+            top_pol = results[0]
+            outcome = _extract_customer_outcome(top_pol["chunk_id"], top_pol["text"])
+            context_chunks.append({"chunk_id": top_pol["chunk_id"], 
+                                   "text": outcome or top_pol["text"],
+                    "score": top_pol["score"],})
 
     # --- 4. OBSERVE ---
     prompt = build_prompt(raw_text, context_chunks, history=prompt_history)
@@ -510,13 +583,17 @@ def main():
             if comp_info
             else "N/A"
         )
-
-        if "order_id" in sc:
-            order_details = get_order_details(sc["order_id"])
-            expected_delay = order_details["delay_min"]
-            expected_comp = 100 if expected_delay >= 60 else 50 if expected_delay >= 30 else 0
-            expected =( f"promised {order_details['promised_eta_min']}, actual {order_details['actual_delivery_min']}, "
-                        f"delay {expected_delay}, INR {expected_comp}, policy P01" )
+        expected = sc["expected"]
+        is_order_scenario = "order_id" in sc or "check_delay" in sc
+        if is_order_scenario:
+            oid = sc.get("order_id") or ANY_ORD_RE.findall(sc["message"])[0]
+            order_details = get_order_details(oid)
+            expected_delay = int(order_details["delay_min"])
+            expected_comp = 100 if expected_delay >= 60 else (50 if expected_delay >= 30 else 0)
+            expected = (
+                f"promised {order_details['promised_eta_min']}, actual {order_details['actual_delivery_min']}, "
+                f"delay {expected_delay}, INR {expected_comp}, policy P01"
+            )
             ok = (
                 comp_info is not None
                 and comp_info["delay_min"] == expected_delay
@@ -543,7 +620,7 @@ def main():
                 "Message": sc["message"],
                 "Tools Called": tools_str,
                 "Delay / Compensation": comp_str,
-                "Expected": expected if "order_id" in sc else sc["expected"],
+                "Expected": expected ,
                 "Matches?": "Yes" if ok else "No",
                 "Answer (preview)": out["answer"][:85] + ("..." if len(out["answer"]) > 85 else ""),
             }
