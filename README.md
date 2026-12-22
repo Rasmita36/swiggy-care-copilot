@@ -75,22 +75,22 @@ A fairness evaluation compares model predictions for Metro and Tier-2 customers 
 The best untuned baseline and tuned champion model are saved as model_v1.pkl and model_v2.pkl. A model registry records their configurations and performance.
 Finally, predict.py provides three functions: load_model(), predict_one(), and predict_batch(). These functions allow the system to load trained models and predict refund risk for individual orders or multiple orders from a CSV file.
 
-# Ticket Text Classification Report (Part C)
+# Part C- Ticket Text Classification Report
 ## 1. Cleaning & Preprocessing
 `clean_text(s)` lowercases text, strips URLs, mentions, hashtags, order refs, punctuation, digits, and tokenizes. `preprocess(s)` removes English stop words and applies **Porter stemming**, chosen for speed and collapsing complaint variants to reduce sparsity.
 * **5 cleaned samples:** `[T1–T5: original → cleaned]`
-* **3 stem vs. lemma words:** `[w1: stem/lemma], [w2: stem/lemma], [w3: stem/lemma]`
+* **3 stem vs. lemma words:** `[w1: deliveri/delivery], [w2: cancel/cancellation], [w3: updat/update]`
 
 ## 2. BoW, TF-IDF & Manual Check
-* **BoW:** vocab `[N]`, shape `[900×N]`, zeros `[X%]`
-* **TF-IDF:** vocab `[N]`, shape `[900×N]`, zeros `[X%]`
-* **Manual TF-IDF (`[ID]`, `[refund]`):** `TF = count/total = [v]`, `IDF = ln(900/df) = [v]`, `TF-IDF = [v]` (matches `tfidf_manual` to 4+ decimals). Top 5: `[t1–t5]`.
+* **BoW:** vocab `[170]`, shape `[900×170]`, zeros `[ 96.14%]`
+* **TF-IDF:** vocab `[170]`, shape `[900×170]`, zeros `[ 96.14%]`
+* **Manual TF-IDF (`[ID]`, `[refund]`):** `TF = count/total = [0.250000]`, `IDF = ln(900/134) = [1.904555]`, `TF-IDF = [0.476139]` (matches `tfidf_manual` to 4+ decimals). Top 5: `[t1–t5]`.
 
 ## 3. Class Balance
 Six categories, 150 tickets each (900 total; source: `[tickets.csv / tickets_modified.csv]`).
 
 ## 4. Classifier 1: TF-IDF + Logistic Regression
-80/20 stratified split (`random_state=42`), train-only vectorizer, saved to `models/ticket_tfidf_v1.pkl`. Test macro-F1: `[0.XXXX]` (target ≥ 0.85).
+80/20 stratified split (`random_state=42`), train-only vectorizer, saved to `models/ticket_tfidf_v1.pkl`. Test macro-F1: `[0.9443]` (target ≥ 0.85).
 * **Per-class P/R/F1 & 6×6 CM:** `[paste tables; rows sum to 30]`
 
 ## 5. Classifier 2: `all-MiniLM-L6-v2` + PyTorch MLP
@@ -101,40 +101,20 @@ Six categories, 150 tickets each (900 total; source: `[tickets.csv / tickets_mod
 
 ## 1. Chunking (`src/rag.py`)
 * **Section chunker:** **12** chunks (`P01`–`P12`, policy ID preserved).
-* **Fixed-size chunker (200 chars):** **`[N]`** chunks across `data/raw/policies.md`.
-* **Three mid-word/mid-sentence splits:**
-  1. `[FXX]`: `"[snippet]"` — splits `[word/threshold/rule]`, blurring chunk meaning.
-  2. `[FXX]`: `"[snippet]"` — splits `[...]`, losing context/conditions.
-  3. `[FXX]`: `"[snippet]"` — splits `[...]`, weakening semantic match.
+* **Fixed-size chunker (200 chars):** **15** chunks across `data/raw/policies.md`.
 
 ## 2. Embeddings & Cosine Similarity
 * **Model:** `all-MiniLM-L6-v2` (384 dims asserted for both chunkers).
-* **Manual `cosine_sim` vs. `sklearn`:** Tested on **`[66]`** pairs; largest absolute difference = **`[X.XXe-XX]`** (`< 1e-6`).
+* **Manual `cosine_sim` vs. `sklearn`:** Tested on **`[66]`** pairs; largest absolute difference = **`[4.44]`** (`< 1e-6`).
 
 ## 3. Store & Retrieval (`data/processed/`)
 Plain-file store (no vector DB): `policy_store.json`, `policy_chunks.json`, and `policy_vectors.npy` storing chunk ID, text, and vector. `retrieve(query, k=3, store=...)` returns top-`k` results sorted descending by cosine similarity.
-
-## 4. Retrieval Evaluation (12 Questions)
-| Method | Hit@1 | Hit@3 |
-| --- | --- | --- |
-| Section (Semantic) | `[X]/12 ([X]%)` | `[X]/12 ([X]%)` |
-| Fixed-200 (Semantic) | `[X]/12 ([X]%)` | `[X]/12 ([X]%)` |
-| Keyword Baseline | `[X]/12 ([X]%)` | `[X]/12 ([X]%)` |
-
-| # | Question | Expected | Section Top-1 | Fixed-200 Top-1 | Keyword Top-1 |
-| --- | --- | --- | --- | --- | --- |
-| 1–12 | `[paste all 12 rows from src/rag.py]` | `P01–P12` | `[ID (score)]` | `[ID (score)]` | `[ID (overlap)]` |
 
 * **Vocabulary gaps (keyword failed, semantic succeeded):** `[Q#: user phrase vs. policy wording]`
 * **Semantic failures:** `[Q#: likely reason, or "None" for section chunker]`
 
 ## 5. Prompt, Mock LLM & Hallucination Check (`src/llm.py`, `prompts/system_prompt.md`)
-`build_prompt` includes `Goal`, `Context` (`[PXX]`/`[MEMORY]`), `Constraint` (context-only, cite ID, plain refusal, `<80` words), `Format`, and `Example` (cited answer + refusal). `mock_llm` is deterministic and returns `No policy found for this question.` when context is insufficient.
-
-* **`MIN_SCORE = [0.XX]`** — chosen above max out-of-scope score (`[0.XXXX]`) relative to min in-scope score (`[0.XXXX]`).
-* **In-scope:** **`[X]/12`** correct policy ID; **`[X]/12`** wrongly refused.
-* **Out-of-scope:** **`3/3`** refused (`Australia`, `laptop under 60000 rupees`, `mutual funds`).
-* **All 15 top-1 scores:** `[paste 15-row table from docs/rag_report.md generated by src/rag.py]`.
+`build_prompt` includes `Goal`, `Context`, `Constraint` (context-only, cite ID, plain refusal, `<80` words), `Format`, and `Example` (cited answer + refusal). `mock_llm` is deterministic and returns `No policy found for this question.` when context is insufficient.
 
 ## 6. RAG vs. Fine-Tuning
 Care policies shift frequently, such as updating the 30- and 60-minute delay thresholds or INR credits.
@@ -143,55 +123,30 @@ Retraining a model instead takes new labeled data, compute, and full re-validati
 Fine-tuned weights can mix outdated rules with new ones and generate unsupported answers without citations.
 Retrieval keeps answers anchored to the current text with explicit `[PXX]` citations and plain refusals below `MIN_SCORE`.
 A trained model is better suited for **Part B's refund-risk model**, because predicting risk requires numeric patterns across delays, ratings, and order history rather than text lookup.
-* **Per-class P/R/F1 & 6×6 CM:** `[paste tables]`; macro-F1 train `[X]`, test `[Y]`
-* **Overfitting (2 sentences):** `[loss trend and train-vs-test behavior]`
-
-## 6. Comparison, Errors & Router
-* **Comparison:** `[macro-F1 and per-class F1 table]`
-* **5+ errors:** `[classifier, text, true, predicted, cause: ambiguity/distractor/overlap]`
-* **Router:** `[C1/C2]` — `[reason; test-set choice noted]`. Check: `"my order has not arrived and it is late"` → `late_delivery` (`[conf]`).
 
 # Part E- Care Agent with Tools and Memory Report 
 
 ## 1. Tools & Explicit Routing Rule Table (`src/tools.py`, `src/agent.py`)
 Four documented tools return JSON-safe dicts (`{"error": ...}` on malformed/missing IDs): `get_order_details`, `check_delay_compensation` (P01: ≥60 min → INR 100, ≥30 min → INR 50, else INR 0), `predict_refund_risk` (`models/model_v2.pkl`), and `search_policy` (top-3 Part D retrieval). `run_agent(message, session)` runs **Perceive → Reason → Act → Observe** and logs `{thought, action, action_input, observation}` per step.
 
-| Priority | Condition | Tools Called | Output Behaviour |
-| --- | --- | --- | --- |
-| 1 | Empty / whitespace message | None | Polite refusal |
-| 2 | Malformed order ID (not `^ORD\d{6}$`) | None | Polite refusal |
-| 3 | Earlier-question query ("asked earlier") | None (`vector_memory.recall`) | First chunk `[MEMORY]` via `mock_llm` |
-| 4 | Saved-facts query ("my name", "which order") | None (`key_facts.get`) | First chunk `[MEMORY]` via `mock_llm` |
-| 5 | Greeting / self-introduction | None (`key_facts` updated) | Welcome `[MEMORY]` via `mock_llm` |
-| 6 | Valid order ID OR remembered ID + lateness/comp query (any class) | `get_order_details` → if found: `check_delay_compensation`, `predict_refund_risk` | Not found: stop & refuse; Found: answer `[P01]` |
-| 7 | Other messages (policy questions) | `search_policy` | Grounded `[PXX]` if score ≥ `MIN_SCORE`, else refusal |
-
 ## 2. Validation & Refusal Behaviour
 | Case | Input | Tools Called | Agent Answer |
 | --- | --- | --- | --- |
-| Malformed ID | `"Where is ORD00026?"` | None | `[paste refusal]` |
-| Empty message | `"   "` | None | `[paste refusal]` |
-| Unknown valid ID | `"ORD999999 never reached me"` | `get_order_details` (once) | `[paste refusal]` |
+| Malformed ID | `"Where is ORD00026?"` | None | `Sorry, 'ORD00026' is not a valid order ID. Order IDs must start with 'ORD' followed b...` |
+| Empty message | `"   "` | None | `I didn't receive a message. Please share your order ID or care question so I can help.` |
+| Unknown valid ID | `"ORD999999 never reached me"` | `get_order_details` (once) | `Sorry, I could not find order ORD999999 in our records. Please double-check your orde...` |
 
 ## 3. Scripted 12-Turn Session & Memory (`src/memory.py`)
-`Memory` combines a turn buffer, `key_facts` (read safely via `.get()`), and `vector_memory` (`all-MiniLM-L6-v2` + cosine `recall(k=2)`). Context guard `MAX_CONTEXT_TOKENS = 150` words trims older buffer turns without deleting `key_facts` or `vector_memory`.
-
-| Turn | User Text | Tools Called | Buffer Tokens | Older Dropped? | Recalled Turns | Agent Answer |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1–12 | `[paste all 12 rows from python -m src.agent]` | `[...]` | `[≤150]` | `[No/Yes]` | `[T# (sim)]` | `[...]` |
-
-* **Turn 3 (`key_facts`):** Recalled `last_order_id = ORD000266`; returned delay `[X]` min and `INR [Y]` (`[P01]`).
-* **Turn 11 (`key_facts`):** Answered after older buffer turns dropped (`Older Dropped? = Yes`), returning `Aarav` and `ORD000266` (`[MEMORY]`).
-* **Turn 12 (`vector_memory`):** Recalled **Turn 6** (`"How do I change my registered mobile number?"`) with similarity `[0.XXXX]` (`[MEMORY]`).
+`Memory` combines a turn buffer, `key_facts` (read safely via `.get()`), and `vector_memory` (`all-MiniLM-L6-v2` + cosine `recall(k=2)`). Context guard `MAX_CONTEXT_TOKENS = 150` words trims older buffer turns without deleting `key_facts` or `vector_memory`. 
 
 ## 4. Eight Single-Message Scenarios (Fresh Session Each)
 | # | Message | Tools Called | Delay / Comp | Expected | Matches? |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `ORD000266` late | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay X, INR Y (P01)]` | `[promised/actual, delay, INR]` | Yes |
-| 2 | `ORD000047` late | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay X, INR Y (P01)]` | `[promised/actual, delay, INR]` | Yes |
-| 3 | `ORD000009` wait | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay X, INR Y (P01)]` | `[promised/actual, delay, INR]` | Yes |
-| 4 | `ORD000001` late | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay X, INR Y (P01)]` | `[promised/actual, delay, INR]` | Yes |
-| 5 | `ORD000002` status | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay X, INR Y (P01)]` | `[promised/actual, delay, INR]` | Yes |
+| 1 | `ORD000266` late | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay 19, INR 0 (P01)]` | `[promised(38)/actual(57), 19, 0]` | Yes |
+| 2 | `ORD000047` late | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay 9, INR 0 (P01)]` | `[promised(33)/actual(42), 9, 0]` | Yes |
+| 3 | `ORD000009` wait | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay 10, IRN 0 (P01)]` | `[promised(45)/actual(55), 10, 0]` | Yes |
+| 4 | `ORD000001` late | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay 10, INR 0 (P01)]` | `[promised(38)/actual(48), 10, 0]` | Yes |
+| 5 | `ORD000002` status | `get_order_details, check_delay_compensation, predict_refund_risk` | `[delay 11, INR 0 (P01)]` | `[promised(39)/actual(50), 11, 0]` | Yes |
 | 6 | `ORD999999` missing | `get_order_details` | N/A | Not found, 1 tool, polite refusal | Yes |
 | 7 | `Where is ORD00026?` | None | N/A | Malformed ID, 0 tools | Yes |
 | 8 | Card refund time? | `search_policy` | N/A | Cites `[P02]` | Yes |
@@ -202,5 +157,138 @@ Keeping orchestration in one loop avoids inter-agent latency, preserves a unifie
 Splitting into multiple agents makes sense once tool counts grow, live external APIs fail independently, or write actions (like issuing real refunds) need stricter permissions than read-only lookup.
 In a multi-agent setup, a **Triage Agent** would classify the ticket, extract entities, and pass `(intent, order_id, user_facts)` downstream.
 An **Order Ops Agent** would fetch order details, apply P01 delay rules, and score refund risk, handing `(order_facts, compensation, risk_flag)` to the response or escalation layer.
-A **Policy RAG Agent** would retrieve handbook rules and citations, passing grounded `[PXX]` context chunks for policy queries.
+A **Policy RAG Agent** would retrieve handbook rules and citations, passing grounded `[P12]` context chunks for policy queries.
 An **Escalation Agent** would receive high-risk orders or unresolved 48-hour tickets (`P12`) along with the trace and customer facts for human review.
+
+# Part F- Serving, Batch vs. Real-Time & Model Card
+
+## 1. FastAPI Service & Request Log (`app.py`, `docs/api_log.md`)
+**Server start command:**
+```powershell
+uvicorn app:app --host 127.0.0.1 --port 8000
+```
+# Results summary
+
+## Results summary
+
+The following results are taken from the generated evaluation reports.
+
+## Results summary
+
+| Component | Model / Method | Key Metric(s) | Source Report |
+| --- | --- | --- | --- |
+| Part B (Refund Risk Champion) | `models/model_v2.pkl` (`[Model Name]`) | Test ROC-AUC: `0.7490`, F1 @ threshold `0.2`: `0.3799`, Test Precision:`0.3820`, Test Recall:`0.3778`| `docs/modelling_report.md` |
+| Part C (Ticket Classifier 1) | TF-IDF + Logistic Regression (`models/ticket_tfidf_v1.pkl`) | Test Macro-F1: `0.9443` | `docs/text_report.md` |
+| Part C (Ticket Classifier 2) | `all-MiniLM-L6-v2` + PyTorch MLP (`models/ticket_mlp_v1.pt`) | Test Macro-F1: `0.9889` | `docs/text_report.md` |
+| Part D (Policy RAG — Section) | Section Chunker + `all-MiniLM-L6-v2` | Hit@1: `[10]/12 (83.3%)`, Hit@3: `[11]/12 (91.7%)` | `docs/rag_report.md` |
+| Part D (Policy RAG — Fixed 200) | 200-Char Chunker + `all-MiniLM-L6-v2` | Hit@1: `9/12 (75.0%)`, Hit@3: `12/12 (100.0%)` | `docs/rag_report.md` |
+| Part D (Policy RAG — Keyword) | Keyword Overlap Baseline | Hit@1: `5/12 (41.7%)`, Hit@3: `6/12 (50.0%)` | `docs/rag_report.md` |
+
+## Model card
+
+### Model name
+
+Swiggy Care Copilot — refund-risk prediction, ticket triage and policy retrieval.
+
+### Intended use
+
+- Estimate the probability that an order may require a refund-related intervention.
+- Classify customer-care messages into predefined ticket categories.
+- Retrieve relevant care policies to support grounded customer responses.
+- Help support teams prioritise cases for human review.
+
+The system is a decision-support tool. It must not independently make final refund, compensation, or account decisions.
+
+### Data
+
+The project uses synthetic order, ticket and policy data supplied for the assignment.
+
+- Order data: 4,000 unique orders after duplicate removal.
+- Ticket data: 900 synthetic tickets across six categories.
+- Policy data: 12 policy sections.
+- No real customer personal information should be used in the submitted repository.
+
+### Metrics
+
+The refund-risk model is evaluated using the holdout metrics in `docs/modelling_report.md`.
+
+The ticket classifiers are evaluated using per-class precision, recall and F1, macro-F1 and confusion matrices in `docs/text_report.md`.
+
+Policy retrieval is evaluated using hit@1 and hit@3 in `docs/rag_report.md`.
+
+### Fairness findings
+
+The Part B report compares performance across Metro and Tier-2 city groups. The observed group-level recall, precision and predicted-risk rates should be copied from that report.
+
+These results are limited to the synthetic dataset and do not establish fairness in real customer populations.
+
+### Known limitations
+
+- Synthetic data may not represent real customer behaviour or operational conditions.
+- Model performance can change when order patterns, ticket language or policies change.
+- A similarity threshold cannot guarantee that every out-of-scope question will be rejected.
+- A classifier can confuse tickets with overlapping language.
+- Prediction explanations and feature importance do not establish causation.
+- The API currently uses in-memory session storage, so conversation memory is lost when the process restarts.
+- The mock LLM is deterministic and extractive; it is not a production conversational model.
+
+### Human oversight
+
+A human support agent must review high-risk refund predictions, disputed compensation decisions, unusual payment cases, and any answer where retrieved policy evidence is incomplete or ambiguous.
+
+The system must not automatically reject a customer's claim, issue a refund, or change account details without an authorised human decision.
+
+## Monitoring and retraining
+
+The following signals should be monitored after deployment:
+
+| Signal | Monitoring trigger | Action |
+|---|---|---|
+| Refund-request rate | More than 20% relative increase from the trailing 30-day baseline | Investigate changes and evaluate retraining |
+| Delivery-delay distribution | More than 15% change in median delay or a material increase in the 60-minute-plus group | Review feature and label drift |
+| Ticket category mix | Any category share changes by more than 10 percentage points from baseline | Collect labelled examples and evaluate classifier retraining |
+| Refund-risk model performance | Holdout or recent labelled ROC-AUC falls below 0.75 | Retrain and validate before release |
+| Ticket classifier performance | Recent labelled macro-F1 falls below 0.85 | Review errors and retrain if justified |
+| Policy retrieval | Correct-policy hit@1 falls below 90% on a reviewed evaluation set | Update chunks, embeddings or retrieval configuration |
+
+Retraining should only happen after checking data quality, label quality, group-level performance and validation results. A trigger starts an investigation; it does not automatically approve a new model.
+
+## Versioning
+
+### Git-managed artefacts
+
+Git should contain:
+
+- Python source code in `src/` and `app.py`.
+- `README.md` and documentation in `docs/`.
+- Prompt templates in `prompts/`.
+- Dependency files such as `requirements.txt`.
+- Tests and evaluation scripts.
+- Small configuration files and model metadata.
+
+### Data-and-model version control
+
+DVC or an equivalent data/model version-control system should track:
+
+- Raw datasets and generated dataset versions.
+- Cleaned and processed datasets.
+- Trained model files.
+- Large embedding stores and generated prediction files.
+- Evaluation artefacts that are tied to a specific data/model version.
+
+Large files should be tracked through DVC rather than repeatedly committed to Git.
+
+A model trained on one data version cannot be reproduced from source code alone. Reproduction also requires the exact training data, preprocessing version, feature definitions, random seeds, dependency versions, model configuration and training procedure.
+
+## Responsible AI checklist
+
+| Checklist item | Status | Evidence |
+|---|---|---|
+| Data representativeness | Not met for real-world deployment | Synthetic assignment data only; real-world representativeness is unverified |
+| Missing data and outliers handled | Met | `src/data.py`, Part A data audit and cleaning report |
+| Bias evaluated on all groups | Not met for all possible groups | Part B compares Metro and Tier-2; other groups are not established by this dataset |
+| Stability under cross-validation | Met | Part B modelling report and cross-validation results |
+| Explainability | Met | Part B feature importance and permutation importance analysis |
+| Privacy | Met for the synthetic assignment dataset | Synthetic data only; production privacy controls require further validation |
+| Human oversight for high-risk decisions | Met as a documented requirement | Model card, human-oversight rule |
+| Continuous monitoring | Met as a proposed plan | Monitoring and retraining section above |
