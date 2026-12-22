@@ -11,7 +11,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 ### Health Check
 **Request:** *(no body)*
 
-**Response JSON (HTTP 200, 27.02 ms):**
+**Response JSON (HTTP 200, 16.40 ms):**
 ```json
 {
   "status": "ok",
@@ -50,7 +50,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 }
 ```
 
-**Response JSON (HTTP 200, 245.29 ms):**
+**Response JSON (HTTP 200, 73.10 ms):**
 ```json
 {
   "customer_id": "C0742",
@@ -88,7 +88,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 }
 ```
 
-**Response JSON (HTTP 200, 47.43 ms):**
+**Response JSON (HTTP 200, 17.14 ms):**
 ```json
 {
   "customer_id": "C0282",
@@ -120,7 +120,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 }
 ```
 
-**Response JSON (HTTP 422, 7.28 ms):**
+**Response JSON (HTTP 422, 5.91 ms):**
 ```json
 {
   "detail": [
@@ -210,7 +210,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 }
 ```
 
-**Response JSON (HTTP 200, 1836.55 ms):**
+**Response JSON (HTTP 200, 1430.20 ms):**
 ```json
 {
   "category": "late_delivery",
@@ -226,7 +226,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 }
 ```
 
-**Response JSON (HTTP 200, 16.87 ms):**
+**Response JSON (HTTP 200, 12.76 ms):**
 ```json
 {
   "category": "payment_failure",
@@ -242,7 +242,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 }
 ```
 
-**Response JSON (HTTP 422, 3.25 ms):**
+**Response JSON (HTTP 422, 8.04 ms):**
 ```json
 {
   "detail": [
@@ -273,11 +273,12 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 }
 ```
 
-**Response JSON (HTTP 200, 52.96 ms):**
+**Response JSON (HTTP 200, 46.92 ms):**
 ```json
 {
   "session_id": "demo_session_1",
-  "answer": "Order ORD000266 had a delay of 19 minutes (promised 38 min, actual 57 min), which is under 30 minutes, so compensation is INR 0 (refund risk probability: 0.06). [P01]",
+  "policy_id": "P01",
+  "answer": "Order ORD000266 had a delay of 19 minutes (under 30 minutes), so compensation is INR 0.",
   "trace": [
     {
       "thought": "Using order ORD000266 from message (classified as wrong_or_missing_item); calling get_order_details first to verify order exists and check delivery times.",
@@ -329,11 +330,12 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 }
 ```
 
-**Response JSON (HTTP 200, 45.64 ms):**
+**Response JSON (HTTP 200, 58.12 ms):**
 ```json
 {
   "session_id": "demo_session_1",
-  "answer": "Refund Timelines Approved refunds go back to the original payment method. Wallet refunds are instant, UPI refunds take 2 to 3 business days, and card refunds take 5 to 7 business days. Refund timelines start when the refund is approved, not when the order was placed. [P02]",
+  "policy_id": "P02",
+  "answer": "Refund Timelines Approved refunds go back to the original payment method. Wallet refunds are instant, UPI refunds take 2 to 3 business days, and card refunds take 5 to 7 business days. Refund timelines start when the refund is approved, not when the order was placed.",
   "trace": [
     {
       "thought": "No order ID present (classified as refund_status); calling search_policy to retrieve the relevant care handbook section.",
@@ -370,7 +372,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 }
 ```
 
-**Response JSON (HTTP 422, 2.62 ms):**
+**Response JSON (HTTP 422, 12.15 ms):**
 ```json
 {
   "detail": [
@@ -408,9 +410,9 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 
 | --- | --- | --- | --- |
 
-| Real-time (`predict_one`) | 100 individual calls | 764.53 | 7.6453 |
+| Real-time (`predict_one`) | 100 individual calls | 834.27 | 8.3427 |
 
-| Batch (`predict_batch`) | 1 call over 4,000 orders | 1088.17 | 0.2720 |
+| Batch (`predict_batch`) | 1 call over 4,000 orders | 1010.31 | 0.2526 |
 
 
 * **Agreement check (20 orders):** Max absolute difference in memory = **`0.00e+00`** (`<= 1e-9` required); max difference after CSV round-trip = **`4.83e-09`** (`<= 1e-6` required).
